@@ -1,3 +1,4 @@
+import time
 import tkinter as tk
 import sys
 import threading
@@ -11,10 +12,11 @@ class VentanaConexion:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Conectar")
-        self.root.geometry("300x220")
+        self.root.geometry("300x300")
         self.puerto = None  # Aqui va el resultado
         self.maxC = None
         self.minC = None
+        self.umbral = None
        
 
         label = tk.Label(self.root, text="Puerto COM:")
@@ -38,25 +40,42 @@ class VentanaConexion:
         self.campo_min.insert(0,"0")
         self.campo_min.grid(row=2,column=1, padx=10, pady=20)
 
+        self.umbral_var = tk.BooleanVar(value=False)
+        self.checkUmbral = tk.Checkbutton(
+            self.root,
+            text="Limite por Promedio Movil",
+            variable=self.umbral_var
+        )
+
         boton = tk.Button(self.root, text="Conectar", command=self.conectar)
-        boton.grid(row=4, column=1, columnspan=2, pady=5)
+        boton.grid(row=4, column=0, columnspan=2, pady=5)
 
     def conectar(self):
         self.puerto = self.campo_com.get()
         self.maxC = int(self.campo_max.get())
         self.minC = int(self.campo_min.get())
+        self.umbral = self.umbral_var.get()
         self.root.destroy()
 
     def iniciar(self):
         self.root.mainloop()
-        return self.puerto, self.maxC, self.minC
+        return self.puerto, self.maxC, self.minC, self.umbral
 
 class MiVentana:
-    def __init__(self, puerto, maxC, minC):
+    def __init__(self, puerto, maxC, minC, umbral):
         self.root = tk.Tk()
         self.root.title("Monitor Serial")
         self.root.geometry("800x600")
         self.limit = 300
+        self.window_size = 500
+        self.forAverage = deque(maxlen=self.window_size)
+        self.running_sum = 0.0
+        self.averageUmbral = 0
+
+        if umbral:
+            self.umbralType = "Promedio"
+        else:
+            self.umbralType = "Limite"
 
         self.logger = DL.DataLogger(modo='continuo',limit=self.limit)
 
@@ -79,8 +98,11 @@ class MiVentana:
         self.area_log = tk.Text(self.root, width=20, height=10, state="disabled")
         self.area_log.grid(row=1, column=0, columnspan=1, padx=10, pady=10)
 
+        self.label_promedio = tk.Label(self.root, text="Promedio móvil: 0.00", font=("Arial", 10, "bold"), fg="blue")
+        self.label_promedio.grid(row=2, column=0, padx=10, pady=5, sticky="w")
+
         self.labelFrame = tk.LabelFrame(self.root, text="Muestreo")
-        self.labelFrame.grid(row=2, column=0, columnspan=3, padx=10, pady=5, sticky="ew")
+        self.labelFrame.grid(row=3, column=0, columnspan=3, padx=10, pady=5, sticky="ew")
 
         self.buttonStart = tk.Button(self.labelFrame, text='Iniciar muestreo', command=self.iniciar_muestreo)
         self.buttonStart.grid(row=0, column=0, padx=6, pady=4)
@@ -139,25 +161,70 @@ class MiVentana:
                 self.after_ids.append(after_id) 
                 try:
                     valor = float(linea.strip())
+                    # Si el deque ya está lleno
+                    if len(self.forAverage) == self.window_size:
+
+                        # Restar el valor que será eliminado
+                        self.running_sum -= self.forAverage[0]
+
+                    # Agregar nuevo valor
+                    self.forAverage.append(valor)
+
+                    # Sumar nuevo valor
+                    self.running_sum += valor
+
+                    # Calcular promedio
+                    self.averageUmbral = self.running_sum / len(self.forAverage)
+                    self.root.after(
+                        0,
+                        lambda: self.label_promedio.config(
+                            text=f"Promedio móvil: {self.averageUmbral:.2f}"
+                        )
+                    )
+
+                    ahora = time.time()
+
+                    if ahora - self.last_send > 0.2:
+                        self.enviar(self.averageUmbral)
+                        self.last_send = ahora
+
                     self.datos.append(valor)
-                    self.logger.registrar(valor)   # ← esta línea
+
+                    if self.umbralType == "Promedio":
+                        self.logger.set_limit(self.averageUmbral)
+                    else:
+                        self.logger.set_limit(self.limit)
+
+                    self.logger.registrar(valor)     
                 except ValueError:
                     pass
         
     # --- Escribir por SerialCatcher ---
-    def enviar(self):
-        mensaje = self.campo_texto.get()
-        self.limit = int(mensaje)
-        self.limit = int(mensaje)
-        self.logger.set_limit(self.limit)
-        mensaje += "\n"
-        self.campo_texto.delete(0, tk.END)
-        self.SC.sendSignal(mensaje)
+    def enviar(self, valor=None):
+
+        if self.umbralType == "Promedio":
+            mensaje = f"{valor:.2f}"
+        else:
+            mensaje = self.campo_texto.get()
+
+        try:
+            self.limit = float(mensaje)
+            self.logger.set_limit(self.limit)
+            self.SC.sendSignal(mensaje + "\n")
+            #
+            if self.umbralType != "Promedio":
+                self.campo_texto.delete(0, tk.END)
+        except ValueError:
+            pass
 
     # --- Mostrar en el Log ---
     def log(self, texto):
         self.area_log.config(state="normal")
         self.area_log.insert(tk.END, texto + "\n")
+        lineas = int(self.area_log.index('end-1c').split('.')[0])
+        if lineas > 200:
+            self.area_log.delete("1.0", "2.0")
+            
         self.area_log.see(tk.END)
         self.area_log.config(state="disabled")
 
@@ -189,7 +256,15 @@ class MiVentana:
             self.linea.set_data(range(n), list(self.datos))
             
             # Actualiza la línea límite con el valor actual de self.limit
-            self.linea_limite.set_data([0, n], [self.limit, self.limit])
+            if self.umbralType == "Promedio":
+                limite_actual = self.averageUmbral
+            else:
+                limite_actual = self.limite
+
+            self.linea_limite.set_data(
+                [0, n],
+                [limite_actual, limite_actual]
+            )
             
             self.ax.set_xlim(0, n)
             self.canvas.draw_idle()
@@ -208,8 +283,8 @@ class MiVentana:
         self.logger.set_modo(modo)
 
 config = VentanaConexion()
-puerto, maxC, minC = config.iniciar()
+puerto, maxC, minC, umbral = config.iniciar()
 
 if puerto:
-    app = MiVentana(puerto, maxC, minC)
+    app = MiVentana(puerto, maxC, minC, umbral)
     app.iniciar()
