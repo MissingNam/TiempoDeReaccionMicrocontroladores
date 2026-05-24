@@ -1,5 +1,4 @@
 import queue
-import time
 import tkinter as tk
 import sys
 import threading
@@ -425,6 +424,8 @@ class MiVentana:
         self.SC.closeConection()
         self.logger.detener()
         self.root.destroy()
+        #Bomba a Casa
+        sys.exit()
 
     # El tutorial que vi tenia esto
     def iniciar(self):
