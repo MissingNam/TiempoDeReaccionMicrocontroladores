@@ -9,7 +9,7 @@ class serialCatcher:
         self.promSize = promLimit
         self.baudrate = baudrate
         self.limType = limMode
-        self.ser = None  # Buena práctica: declarar atributos en __init__
+        self.ser = None  
 
     def openConection(self):
         self.ser = serial.Serial(self.serialLocation, self.baudrate, timeout=1)
@@ -24,7 +24,7 @@ class serialCatcher:
         if self.ser and self.ser.in_waiting > 0:
             linea = self.ser.readline().decode('utf-8', errors='ignore').rstrip()
             return linea
-        return None  # Explícito es mejor que implícito
+        return None  
 
     def closeConection(self):
         if self.ser and self.ser.is_open:
