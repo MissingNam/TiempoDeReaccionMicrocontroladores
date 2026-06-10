@@ -2,6 +2,7 @@ import queue
 import sys
 import threading
 from collections import deque
+from serial.tools import list_ports 
 
 import matplotlib
 matplotlib.use("QtAgg")
@@ -12,7 +13,7 @@ import time
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QColor, QPalette
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFrame, QGridLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
     QPushButton, QScrollBar, QSizePolicy, QSlider, QTextEdit,
     QVBoxLayout, QWidget,
@@ -254,7 +255,11 @@ class VentanaConexion(QDialog):
             form.addWidget(lbl, r, 0, Qt.AlignmentFlag.AlignRight)
             form.addWidget(widget, r, 1)
 
-        self.campo_com = QLineEdit("COM5")
+        self.campo_com = QComboBox()
+        puertos = list_ports.comports()
+        for puerto in puertos: 
+            self.campo_com.addItem(puerto.device)
+
         self.campo_max = QLineEdit("1000")
         self.campo_min = QLineEdit("0")
         row("Puerto COM", self.campo_com, 0)
@@ -293,14 +298,14 @@ class VentanaConexion(QDialog):
         root_layout.addSpacing(24)
 
         # Botón conectar
-        btn = QPushButton("▶  CONECTAR")
+        btn = QPushButton("CONECTAR")
         btn.setObjectName("btnConectar")
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.clicked.connect(self.conectar)
         root_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 
     def conectar(self):
-        self.puerto  = self.campo_com.text()
+        self.puerto  = self.campo_com.currentText()
         self.maxC    = int(self.campo_max.text())
         self.minC    = int(self.campo_min.text())
         self.umbral  = self.checkUmbral.isChecked()
